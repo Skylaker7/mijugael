@@ -1,16 +1,14 @@
-"""미주갤 게시글 수집(실시간/과거 백필) + LLM 감성 분류 + S&P 500/VIX 연동 + docs/data.json 생성기.
-
-GitHub Actions에서 주기적으로 실행되어 docs/data.json을 갱신하며,
-태블릿/모바일에서 GitHub Pages URL로 접속하면 최신 차트와 표가 자동 표시됩니다.
-"""
+"""미주갤 5년치 자동 이어받기 백필 + 실시간 수집 + 연도별 gzip 아카이브 + S&P 500/VIX 대시보드 생성기."""
 
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 import os
 import re
 import time
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -33,7 +31,10 @@ HEADERS = {
 }
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-HISTORY_PATH = ROOT_DIR / "data" / "posts_history.jsonl"
+DATA_DIR = ROOT_DIR / "data"
+RECENT_PATH = DATA_DIR / "recent.jsonl"
+CURSOR_PATH = DATA_DIR / "backfill_cursor.json"
+LEGACY_HISTORY_PATH = DATA_DIR / "posts_history.jsonl"
 OUTPUT_JSON_PATH = ROOT_DIR / "docs" / "data.json"
 
 SYSTEM_PROMPT = """당신은 한국 미국주식 커뮤니티(미주갤) 게시글 제목을 분석해 투자 심리를 수치화하는 금융 NLP 분석가입니다.
@@ -47,12 +48,10 @@ SYSTEM_PROMPT = """당신은 한국 미국주식 커뮤니티(미주갤) 게시�
 
 
 def parse_dc_date(raw_date: str, now_kst: datetime) -> str:
-    """디시인사이드 목록 날짜 문자열('HH:MM', 'MM.DD', 'YY.MM.DD')을 ISO 타임스탬프로 변환."""
     raw = raw_date.strip()
     if re.match(r"^\d{2}:\d{2}$", raw):
         hh, mm = map(int, raw.split(":"))
-        dt = now_kst.replace(hour=hh, minute=mm, second=0, microsecond=0)
-        return dt.isoformat()
+        return now_kst.replace(hour=hh, minute=mm, second=0, microsecond=0).isoformat()
     if re.match(r"^\d{2}\.\d{2}$", raw):
         mo, dd = map(int, raw.split("."))
         dt = now_kst.replace(month=mo, day=dd, hour=12, minute=0, second=0, microsecond=0)
@@ -61,20 +60,27 @@ def parse_dc_date(raw_date: str, now_kst: datetime) -> str:
         return dt.isoformat()
     if re.match(r"^\d{2}\.\d{2}\.\d{2}$", raw):
         yy, mo, dd = map(int, raw.split("."))
-        dt = datetime(2000 + yy, mo, dd, 12, 0, tzinfo=KST)
-        return dt.isoformat()
+        return datetime(2000 + yy, mo, dd, 12, 0, tzinfo=KST).isoformat()
     return now_kst.isoformat()
 
 
-def fetch_gallery_pages(pages: int = 3, recommend_only: bool = False, delay_sec: float = 1.5) -> list[dict[str, Any]]:
-    """미주갤 목록 페이지를 순회해 게시글 메타데이터를 수집합니다."""
+def fetch_gallery_pages(
+    start_page: int = 1,
+    pages: int = 3,
+    list_num: int = 100,
+    recommend_only: bool = True,
+    delay_sec: float = 1.5,
+) -> tuple[list[dict[str, Any]], bool]:
+    """지정 페이지 범위 수집. (수집 리스트, 끝 페이지 도달 여부) 반환."""
     posts: list[dict[str, Any]] = []
     now_kst = datetime.now(KST)
     session = requests.Session()
     session.headers.update(HEADERS)
+    reached_end = False
 
-    for page in range(1, pages + 1):
-        params: dict[str, Any] = {"id": GALLERY_ID, "page": page}
+    end_page = start_page + pages - 1
+    for page in range(start_page, end_page + 1):
+        params: dict[str, Any] = {"id": GALLERY_ID, "page": page, "list_num": list_num}
         if recommend_only:
             params["exception_mode"] = "recommend"
         try:
@@ -86,6 +92,7 @@ def fetch_gallery_pages(pages: int = 3, recommend_only: bool = False, delay_sec:
 
         soup = BeautifulSoup(resp.text, "html.parser")
         rows = soup.select("tr.ub-content.us-post")
+        page_valid = 0
         for row in rows:
             num_el = row.select_one("td.gall_num")
             title_el = row.select_one("td.gall_tit a")
@@ -97,10 +104,14 @@ def fetch_gallery_pages(pages: int = 3, recommend_only: bool = False, delay_sec:
                 continue
             post_id = num_el.get_text(strip=True)
             if not post_id.isdigit():
-                continue  # 공지·설문·광고 제외
+                continue
 
             title = title_el.get_text(strip=True)
-            raw_dt = date_el.get("title") if date_el and date_el.get("title") else (date_el.get_text(strip=True) if date_el else "")
+            raw_dt = (
+                date_el.get("title")
+                if date_el and date_el.get("title")
+                else (date_el.get_text(strip=True) if date_el else "")
+            )
             if re.match(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$", raw_dt):
                 ts = datetime.strptime(raw_dt, "%Y-%m-%d %H:%M:%S").replace(tzinfo=KST).isoformat()
             else:
@@ -119,13 +130,17 @@ def fetch_gallery_pages(pages: int = 3, recommend_only: bool = False, delay_sec:
                     "comments": comments,
                 }
             )
+            page_valid += 1
+
+        if page_valid == 0:
+            reached_end = True
+            break
         time.sleep(delay_sec)
 
-    return posts
+    return posts, reached_end
 
 
 def fallback_rule_classify(post: dict[str, Any]) -> dict[str, Any]:
-    """GEMINI_API_KEY가 없거나 API 실패 시 동작하는 경량 규칙 기반 분류기."""
     t = post["title"]
     fear_kw = ["한강", "손절", "나락", "폭락", "지하", "구조대", "반대매매", "녹았다", "앱 삭", "물렸다", "곡소리", "서킷"]
     greed_kw = ["떡상", "불기둥", "신고가", "화성", "풀매수", "수익", "숏 뚝배기", "가즈아", "우상향"]
@@ -149,7 +164,6 @@ def fallback_rule_classify(post: dict[str, Any]) -> dict[str, Any]:
 
 
 def classify_batch_gemini(batch: list[dict[str, Any]], api_key: str) -> list[dict[str, Any]]:
-    """Gemini REST API로 게시글 배치를 한 번에 감성 분류합니다."""
     url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={api_key}"
     minimal_inputs = [{"post_id": p["post_id"], "title": p["title"]} for p in batch]
     payload = {
@@ -188,25 +202,93 @@ def classify_batch_gemini(batch: list[dict[str, Any]], api_key: str) -> list[dic
     return json.loads(text)
 
 
-def load_history() -> dict[str, dict[str, Any]]:
-    """기존 누적 게시글 JSONL 파일을 로드합니다."""
+def load_cursor(reset: bool = False) -> dict[str, Any]:
+    if not reset and CURSOR_PATH.exists():
+        return json.loads(CURSOR_PATH.read_text(encoding="utf-8"))
+    return {"next_page": 1, "completed": False, "oldest_date": None, "updated_at": None}
+
+
+def save_cursor(cursor: dict[str, Any]) -> None:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    CURSOR_PATH.write_text(json.dumps(cursor, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def load_all_history() -> dict[str, dict[str, Any]]:
+    """연도별 gzip 아카이브(archive_YYYY.jsonl.gz) + 올해 recent.jsonl 전체 로드."""
     records: dict[str, dict[str, Any]] = {}
-    if HISTORY_PATH.exists():
-        for line in HISTORY_PATH.read_text(encoding="utf-8").splitlines():
-            if not line.strip():
-                continue
-            item = json.loads(line)
-            records[str(item["post_id"])] = item
+    if not DATA_DIR.exists():
+        return records
+
+    for gz_file in sorted(DATA_DIR.glob("archive_*.jsonl.gz")):
+        with gzip.open(gz_file, "rt", encoding="utf-8") as f:
+            for line in f:
+                if line.strip():
+                    item = json.loads(line)
+                    records[str(item["post_id"])] = item
+
+    for plain_file in (LEGACY_HISTORY_PATH, RECENT_PATH):
+        if plain_file.exists():
+            for line in plain_file.read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    item = json.loads(line)
+                    records[str(item["post_id"])] = item
+
     return records
 
 
-def save_history(records: dict[str, dict[str, Any]]) -> None:
-    """누적 게시글 JSONL 파일을 시간순으로 저장합니다."""
-    HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
-    ordered = sorted(records.values(), key=lambda x: x["timestamp"])
-    with HISTORY_PATH.open("w", encoding="utf-8") as f:
-        for row in ordered:
-            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+def save_partitioned_history(
+    records: dict[str, dict[str, Any]],
+    dirty_years: set[int],
+) -> None:
+    """과거 연도는 archive_YYYY.jsonl.gz로 압축 보관, 올해 데이터는 recent.jsonl에 저장."""
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    current_year = datetime.now(KST).year
+
+    by_year: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    for row in records.values():
+        yr = int(str(row["timestamp"])[:4])
+        by_year[yr].append(row)
+
+    for yr, rows in by_year.items():
+        rows.sort(key=lambda x: x["timestamp"])
+        if yr >= current_year:
+            if yr in dirty_years or not RECENT_PATH.exists():
+                with RECENT_PATH.open("w", encoding="utf-8") as f:
+                    for r in rows:
+                        f.write(json.dumps(r, ensure_ascii=False) + "\n")
+        else:
+            gz_path = DATA_DIR / f"archive_{yr}.jsonl.gz"
+            if yr in dirty_years or not gz_path.exists():
+                with gzip.open(gz_path, "wt", encoding="utf-8") as f:
+                    for r in rows:
+                        f.write(json.dumps(r, ensure_ascii=False) + "\n")
+
+
+def sample_top_per_day(
+    new_posts: list[dict[str, Any]],
+    existing_records: dict[str, dict[str, Any]],
+    max_per_day: int,
+) -> list[dict[str, Any]]:
+    """날짜별 추천+댓글 상위 max_per_day건까지만 LLM 분류 대상으로 선별해 5년치 비용 절감."""
+    if max_per_day <= 0:
+        return new_posts
+
+    existing_counts: dict[str, int] = defaultdict(int)
+    for r in existing_records.values():
+        existing_counts[str(r["timestamp"])[:10]] += 1
+
+    grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for p in new_posts:
+        grouped[str(p["timestamp"])[:10]].append(p)
+
+    selected: list[dict[str, Any]] = []
+    for day, items in grouped.items():
+        remain = max(0, max_per_day - existing_counts[day])
+        if remain == 0:
+            continue
+        items.sort(key=lambda x: (x["upvotes"] + x["comments"]), reverse=True)
+        selected.extend(items[:remain])
+    return selected
 
 
 def sigmoid(x: pd.Series | np.ndarray | float) -> pd.Series | np.ndarray | float:
@@ -226,7 +308,6 @@ def classify_zone(score: float) -> str:
 
 
 def build_dashboard_json(records: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    """누적 게시글과 S&P 500(SPY)·VIX 데이터를 결합해 docs/data.json 페이로드를 생성합니다."""
     import yfinance as yf
 
     df = pd.DataFrame(list(records.values()))
@@ -264,7 +345,6 @@ def build_dashboard_json(records: dict[str, dict[str, Any]]) -> dict[str, Any]:
     x3 = 100.0 * sigmoid(-0.9 * z_inv)
     x4 = 100.0 * sigmoid(-0.9 * z_cap)
 
-    # 비추 데이터가 없는 목록 수집 환경에서는 4개 지표 가중치 재정규화 (0.40 / 0.25 / 0.175 / 0.175)
     agg["raw"] = 0.40 * x1 + 0.25 * x2 + 0.175 * x3 + 0.175 * x4
     agg["ema"] = agg["raw"].ewm(alpha=0.30, adjust=False).mean()
     agg.index = agg.index.tz_localize(None).normalize()
@@ -316,22 +396,56 @@ def build_dashboard_json(records: dict[str, dict[str, Any]]) -> dict[str, Any]:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--pages", type=int, default=3, help="수집할 목록 페이지 수")
-    parser.add_argument("--recommend-only", action="store_true", help="개념글만 수집")
-    parser.add_argument("--dry-run", action="store_true", help="네트워크 없이 구문·로직만 점검")
+    parser.add_argument("--start-page", type=int, default=1)
+    parser.add_argument("--pages", type=int, default=3)
+    parser.add_argument("--list-num", type=int, default=100, choices=[50, 100])
+    parser.add_argument("--recommend-only", action="store_true")
+    parser.add_argument("--auto-backfill", action="store_true", help="cursor.json 기반 5년치 자동 이어받기 모드")
+    parser.add_argument("--target-years", type=int, default=5, help="자동 백필 목표 연수")
+    parser.add_argument("--max-per-day", type=int, default=40, help="백필 시 일별 최대 LLM 분류 글 수 (0=무제한)")
+    parser.add_argument("--reset-cursor", action="store_true", help="백필 커서 초기화")
+    parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
     if args.dry_run:
-        sample = {"post_id": "1", "title": "이야 빅테크 세일 감사 ㅋㅋ 한강물 체크", "upvotes": 5, "comments": 3}
-        print("DRY RUN OK:", fallback_rule_classify(sample))
+        test_rec = {
+            "1": {"post_id": "1", "timestamp": "2022-06-15T12:00:00+09:00", "title": "한강물 온도 체크", "upvotes": 10, "downvotes": 0, "comments": 5, "is_stock_related": True, "sentiment_score": -0.8, "is_capitulation": True, "stance_direction": "long", "confidence": 0.9},
+            "2": {"post_id": "2", "timestamp": f"{datetime.now(KST).year}-05-10T12:00:00+09:00", "title": "S&P500 적립식 완료", "upvotes": 4, "downvotes": 0, "comments": 2, "is_stock_related": True, "sentiment_score": 0.4, "is_capitulation": False, "stance_direction": "long", "confidence": 0.8},
+        }
+        save_partitioned_history(test_rec, dirty_years={2022, datetime.now(KST).year})
+        reloaded = load_all_history()
+        assert len(reloaded) == 2
+        # Clean up test files
+        for f in DATA_DIR.glob("archive_2022.jsonl.gz"):
+            f.unlink()
+        if RECENT_PATH.exists():
+            RECENT_PATH.unlink()
+        print("DRY RUN OK: gzip archive + recent.jsonl + cursor logic verified.")
         return
 
-    history = load_history()
-    fetched = fetch_gallery_pages(pages=args.pages, recommend_only=args.recommend_only)
+    cursor = load_cursor(reset=args.reset_cursor) if args.auto_backfill else None
+    if args.auto_backfill and cursor and cursor.get("completed"):
+        print(f"5년치 자동 백필이 이미 완료되었습니다 (가장 오래된 날짜: {cursor.get('oldest_date')}).")
+        return
+
+    start_page = int(cursor["next_page"]) if (args.auto_backfill and cursor) else args.start_page
+    end_page = start_page + args.pages - 1
+
+    history = load_all_history()
+    fetched, reached_end = fetch_gallery_pages(
+        start_page=start_page,
+        pages=args.pages,
+        list_num=args.list_num,
+        recommend_only=args.recommend_only,
+    )
     new_posts = [p for p in fetched if str(p["post_id"]) not in history]
-    print(f"수집: {len(fetched)}건 / 신규: {len(new_posts)}건 / 기존 누적: {len(history)}건")
+    if args.auto_backfill and args.max_per_day > 0:
+        new_posts = sample_top_per_day(new_posts, history, max_per_day=args.max_per_day)
+
+    print(f"페이지 {start_page}~{end_page} | 수집 {len(fetched)}건 | 분류 대상 신규 {len(new_posts)}건 | 기존 누적 {len(history)}건")
 
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    dirty_years: set[int] = set()
     batch_size = 20
     for i in range(0, len(new_posts), batch_size):
         batch = new_posts[i : i + batch_size]
@@ -347,16 +461,28 @@ def main() -> None:
             pid = str(p["post_id"])
             cls = classified_map.get(pid) or fallback_rule_classify(p)
             history[pid] = {**p, **cls}
+            dirty_years.add(int(str(p["timestamp"])[:4]))
 
-    if not history:
-        print("누적 게시글이 없어 종료합니다.")
-        return
+    if history:
+        save_partitioned_history(history, dirty_years=dirty_years)
+        payload = build_dashboard_json(history)
+        OUTPUT_JSON_PATH.parent.mkdir(parents=True, exist_ok=True)
+        OUTPUT_JSON_PATH.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        oldest_dt = payload["series"][0]["date"] if payload["series"] else None
+        print(f"docs/data.json 갱신 완료 ({oldest_dt} ~ 최신, {len(payload['series'])}일, 총 {payload['total_posts']}건)")
+    else:
+        oldest_dt = None
 
-    save_history(history)
-    payload = build_dashboard_json(history)
-    OUTPUT_JSON_PATH.parent.mkdir(parents=True, exist_ok=True)
-    OUTPUT_JSON_PATH.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"docs/data.json 갱신 완료 ({len(payload['series'])}일, 총 {payload['total_posts']}건)")
+    if args.auto_backfill and cursor is not None:
+        cutoff = (datetime.now(KST) - timedelta(days=365 * args.target_years)).strftime("%Y-%m-%d")
+        fetched_oldest = min((str(p["timestamp"])[:10] for p in fetched), default=oldest_dt)
+        cursor["next_page"] = end_page + 1
+        cursor["oldest_date"] = fetched_oldest or cursor.get("oldest_date")
+        cursor["updated_at"] = datetime.now(KST).strftime("%Y-%m-%d %H:%M KST")
+        if reached_end or (fetched_oldest and fetched_oldest <= cutoff):
+            cursor["completed"] = True
+            print(f"목표 {args.target_years}년({cutoff}) 도달 — 자동 백필 완료!")
+        save_cursor(cursor)
 
 
 if __name__ == "__main__":

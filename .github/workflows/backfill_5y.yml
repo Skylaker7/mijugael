@@ -1,0 +1,63 @@
+name: Auto Backfill 5-Year History
+
+on:
+  schedule:
+    # 매시간 35페이지씩 자동 이어받기 (5년 도달 시 자동 종료)
+    - cron: '15 * * * *'
+  workflow_dispatch:
+    inputs:
+      pages:
+        description: '이번 실행에서 백필할 페이지 수 (권장: 30~50)'
+        required: false
+        default: '35'
+      target_years:
+        description: '목표 수집 연수 (기본: 5년)'
+        required: false
+        default: '5'
+      max_per_day:
+        description: '일별 LLM 분류 최대 게시글 수 (비용 절감용, 기본 40)'
+        required: false
+        default: '40'
+      reset_cursor:
+        description: '커서 초기화 여부 (처음부터 다시 수집할 때만 true)'
+        required: false
+        default: 'false'
+
+permissions:
+  contents: write
+
+jobs:
+  auto-backfill:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run chunked 5-year cursor backfill
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          PAGES="${{ github.event.inputs.pages || '35' }}"
+          YEARS="${{ github.event.inputs.target_years || '5' }}"
+          MAX_DAY="${{ github.event.inputs.max_per_day || '40' }}"
+          RESET_FLAG=""
+          if [ "${{ github.event.inputs.reset_cursor }}" = "true" ]; then
+            RESET_FLAG="--reset-cursor"
+          fi
+          python scripts/collect_and_update.py             --auto-backfill             --pages "$PAGES"             --list-num 100             --recommend-only             --target-years "$YEARS"             --max-per-day "$MAX_DAY"             $RESET_FLAG
+
+      - name: Commit backfilled archives and cursor
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/ docs/data.json
+          git diff --cached --quiet || git commit -m "chore: auto backfill 5y mijugael history"
+          git push

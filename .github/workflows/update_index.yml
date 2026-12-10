@@ -1,25 +1,24 @@
-name: Update Mijugael Fear Index
+name: Live Update Mijugael Fear Index
 
 on:
   schedule:
-    # 30분마다 자동 실행 (GitHub Actions 무료 플랜 기준)
     - cron: '*/30 * * * *'
   workflow_dispatch:
     inputs:
-      backfill_pages:
-        description: '과거 페이지 추가 수집 수 (예: 5 ~ 50, 평소엔 3)'
+      pages:
+        description: '수집할 최신 페이지 수'
         required: false
         default: '3'
       recommend_only:
-        description: '개념글만 수집 여부 (true/false - 과거 장기간 백필 시 true 권장)'
+        description: '개념글만 수집 여부 (true/false)'
         required: false
-        default: 'false'
+        default: 'true'
 
 permissions:
   contents: write
 
 jobs:
-  collect-and-publish:
+  live-update:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -33,21 +32,21 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      - name: Collect posts, classify sentiment, and update dashboard data
+      - name: Collect latest posts and update dashboard
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
-          PAGES="${{ github.event.inputs.backfill_pages || '3' }}"
-          REC_FLAG=""
-          if [ "${{ github.event.inputs.recommend_only }}" = "true" ]; then
-            REC_FLAG="--recommend-only"
+          PAGES="${{ github.event.inputs.pages || '3' }}"
+          REC_FLAG="--recommend-only"
+          if [ "${{ github.event.inputs.recommend_only }}" = "false" ]; then
+            REC_FLAG=""
           fi
-          python scripts/collect_and_update.py --pages "$PAGES" $REC_FLAG
+          python scripts/collect_and_update.py --start-page 1 --pages "$PAGES" --list-num 100 $REC_FLAG
 
-      - name: Commit updated data to GitHub Pages
+      - name: Commit updated files
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add data/posts_history.jsonl docs/data.json
-          git diff --cached --quiet || git commit -m "chore: update mijugael fear index data"
+          git add data/ docs/data.json
+          git diff --cached --quiet || git commit -m "chore: live update mijugael fear index"
           git push

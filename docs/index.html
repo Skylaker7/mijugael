@@ -116,34 +116,24 @@
       </div>
     </section>
 
-    <!-- 3단 비교 차트 -->
+    <!-- 통합 듀얼축 비교 차트 + VIX -->
     <section class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-5">
       <div>
-        <div class="flex items-center justify-between mb-2">
-          <h2 class="text-sm font-semibold text-slate-800">1. 미주갤 공포·탐욕 지수 (0~100)</h2>
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <h2 class="text-sm font-semibold text-slate-800">1. 미주갤 공포·탐욕 지수 (좌축) vs S&P 500 SPY 종가 (우축)</h2>
           <div class="flex items-center gap-3 text-xs text-slate-500">
             <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-rose-500/20 border border-rose-400"></span>극도의 공포 (0~24)</span>
             <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-500/20 border border-emerald-400"></span>극도의 탐욕 (76~100)</span>
           </div>
         </div>
-        <div class="relative h-52">
+        <div class="relative h-72 sm:h-80">
           <canvas id="chart-index"></canvas>
         </div>
       </div>
 
       <div class="border-t border-slate-100 pt-4">
         <div class="flex items-center justify-between mb-2">
-          <h2 class="text-sm font-semibold text-slate-800">2. S&P 500 (SPY) 종가 및 극단 심리 구간 시그널</h2>
-          <span class="text-xs text-slate-500">단위: USD ($)</span>
-        </div>
-        <div class="relative h-48">
-          <canvas id="chart-qqq"></canvas>
-        </div>
-      </div>
-
-      <div class="border-t border-slate-100 pt-4">
-        <div class="flex items-center justify-between mb-2">
-          <h2 class="text-sm font-semibold text-slate-800">3. VIX 변동성 지수</h2>
+          <h2 class="text-sm font-semibold text-slate-800">2. VIX 변동성 지수 (보조 필터)</h2>
           <span class="text-xs text-slate-500">기준선: 경계(20) · 공포(30)</span>
         </div>
         <div class="relative h-40">
@@ -635,70 +625,63 @@
             {
               label: '미주갤 공포·탐욕 지수 (EMA)',
               data: emaData,
+              yAxisID: 'y',
               borderColor: '#2563eb',
               backgroundColor: '#2563eb',
-              borderWidth: 2.2,
+              borderWidth: 2.3,
               pointRadius: 0,
-              tension: 0.25
+              tension: 0.25,
+              order: 2
             },
             {
               label: '원시 지수',
               data: rawData,
+              yAxisID: 'y',
               hidden: !state.showRaw,
               borderColor: '#94a3b8',
-              borderWidth: 1.2,
+              borderWidth: 1.1,
               borderDash: [3, 3],
               pointRadius: 0,
-              tension: 0.2
-            }
-          ]
-        },
-        options: {
-          ...commonOptions,
-          scales: {
-            ...commonOptions.scales,
-            y: { min: 0, max: 100, ticks: { stepSize: 25, font: { size: 11 }, color: '#64748b' }, grid: { color: '#f1f5f9' } }
-          }
-        }
-      });
-
-      if (chartQqq) chartQqq.destroy();
-      chartQqq = new Chart(document.getElementById('chart-qqq'), {
-        type: 'line',
-        data: {
-          labels,
-          datasets: [
+              tension: 0.2,
+              order: 3
+            },
             {
               label: 'S&P 500 (SPY) 종가 ($)',
               data: qqqData,
+              yAxisID: 'y1',
               borderColor: '#0f172a',
-              backgroundColor: 'rgba(15, 23, 42, 0.06)',
-              fill: true,
-              borderWidth: 2,
+              backgroundColor: 'rgba(15, 23, 42, 0.05)',
+              fill: false,
+              borderWidth: 2.1,
               pointRadius: 0,
-              tension: 0.2
+              tension: 0.2,
+              order: 1
             },
             {
-              label: '극도의 공포 (<25)',
+              label: '극도의 공포 시그널 (<25)',
               data: fearDots,
+              yAxisID: 'y1',
               hidden: !state.showMarkers,
               showLine: false,
-              pointRadius: 5,
-              pointHoverRadius: 7,
+              pointRadius: 5.5,
+              pointHoverRadius: 7.5,
               backgroundColor: '#e11d48',
               borderColor: '#ffffff',
-              borderWidth: 1.5
+              borderWidth: 1.5,
+              order: 0
             },
             {
-              label: '극도의 탐욕 (>75)',
+              label: '극도의 탐욕 시그널 (>75)',
               data: greedDots,
+              yAxisID: 'y1',
               hidden: !state.showMarkers,
               showLine: false,
-              pointRadius: 5,
-              pointHoverRadius: 7,
+              pointRadius: 5.5,
+              pointHoverRadius: 7.5,
               backgroundColor: '#059669',
               borderColor: '#ffffff',
-              borderWidth: 1.5
+              borderWidth: 1.5,
+              order: 0
             }
           ]
         },
@@ -706,7 +689,22 @@
           ...commonOptions,
           scales: {
             ...commonOptions.scales,
-            y: { ticks: { font: { size: 11 }, color: '#64748b', callback: v => `$${v}` }, grid: { color: '#f1f5f9' } }
+            y: {
+              type: 'linear',
+              position: 'left',
+              min: 0,
+              max: 100,
+              title: { display: true, text: '공포·탐욕 지수 (0~100)', color: '#2563eb', font: { size: 11, weight: '600' } },
+              ticks: { stepSize: 25, font: { size: 11 }, color: '#2563eb' },
+              grid: { color: '#f1f5f9' }
+            },
+            y1: {
+              type: 'linear',
+              position: 'right',
+              title: { display: true, text: 'S&P 500 SPY ($)', color: '#0f172a', font: { size: 11, weight: '600' } },
+              ticks: { font: { size: 11 }, color: '#0f172a', callback: v => `$${v}` },
+              grid: { drawOnChartArea: false }
+            }
           }
         }
       });
