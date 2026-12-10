@@ -1,0 +1,1063 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>미주갤 공포·탐욕 지수 vs S&P 500 (SPY) · VIX 비교 대시보드</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 antialiased">
+  <div class="max-w-6xl mx-auto px-4 py-6 sm:px-6 lg:px-8 space-y-5">
+    <!-- 헤더 및 컨트롤 바 -->
+    <header class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+      <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <div>
+          <div class="flex flex-wrap items-center gap-2.5">
+            <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
+              미주갤 공포·탐욕 지수 vs S&P 500 (SPY) · VIX
+            </h1>
+            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800 border border-amber-200">
+              가상 시뮬레이션 데모 (120거래일)
+            </span>
+          </div>
+          <p class="mt-1 text-sm text-slate-500">
+            5대 지표(텍스트 35% + 메타 65%) 기반 EMA 스무딩 지수와 S&P 500(SPY)·변동성 지수(VIX)의 시계열 비교입니다.
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <div id="range-buttons" class="inline-flex flex-wrap sm:flex-nowrap shrink-0 rounded-xl bg-slate-100 p-1" role="group" aria-label="기간 선택">
+            <button type="button" data-range="all" class="range-btn whitespace-nowrap px-3 py-1.5 text-xs font-semibold rounded-lg bg-white text-slate-900 shadow-sm transition">전체 120일</button>
+            <button type="button" data-range="crash" class="range-btn whitespace-nowrap px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition">급락·반등</button>
+            <button type="button" data-range="60" class="range-btn whitespace-nowrap px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition">최근 60일</button>
+            <button type="button" data-range="30" class="range-btn whitespace-nowrap px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition">최근 30일</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="mt-4 pt-3.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
+        <div class="flex flex-wrap items-center gap-4">
+          <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+            <input id="toggle-raw" type="checkbox" checked class="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500">
+            <span>원시 지수(스무딩 전) 표시</span>
+          </label>
+          <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+            <input id="toggle-markers" type="checkbox" checked class="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500">
+            <span>S&P 500 극단 공포(&lt;25)·탐욕(&gt;75) 마커 표시</span>
+          </label>
+        </div>
+        <div id="date-span-label" class="font-medium text-slate-500">2026-01-02 ~ 2026-06-18</div>
+      </div>
+
+      <!-- 실시간 검색 범위 슬라이더 -->
+      <div class="mt-3.5 pt-3.5 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
+        <div class="flex flex-col gap-1.5">
+          <div class="flex items-center justify-between">
+            <label for="slider-start" class="font-semibold text-slate-700">시작일 조절</label>
+            <span id="label-start-date" class="font-mono font-semibold text-blue-600 tabular-nums">2026-01-02</span>
+          </div>
+          <input id="slider-start" type="range" min="0" max="119" value="0" step="1"
+                 class="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-blue-600">
+        </div>
+        <div class="flex flex-col gap-1.5">
+          <div class="flex items-center justify-between">
+            <label for="slider-end" class="font-semibold text-slate-700">종료일 조절</label>
+            <span id="label-end-date" class="font-mono font-semibold text-blue-600 tabular-nums">2026-06-18</span>
+          </div>
+          <input id="slider-end" type="range" min="0" max="119" value="119" step="1"
+                 class="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-blue-600">
+        </div>
+      </div>
+    </header>
+
+    <!-- KPI 카드 -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+        <div class="text-xs font-medium text-slate-500">선택 구간 마지막 지수 (EMA)</div>
+        <div class="mt-1.5 flex items-baseline gap-2">
+          <span id="kpi-ema" class="text-2xl font-bold tabular-nums text-slate-900">59.1</span>
+          <span id="kpi-zone" class="px-2 py-0.5 text-xs font-semibold rounded-full bg-emerald-100 text-emerald-800">탐욕</span>
+        </div>
+        <div id="kpi-raw" class="mt-1 text-xs text-slate-400 tabular-nums">원시 지수: 64.5</div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+        <div class="text-xs font-medium text-slate-500">S&P 500 (SPY) 종가 (구간 수익률)</div>
+        <div class="mt-1.5 flex items-baseline gap-2">
+          <span id="kpi-qqq" class="text-2xl font-bold tabular-nums text-slate-900">$433.97</span>
+          <span id="kpi-qqq-ret" class="text-xs font-semibold tabular-nums text-rose-600">-13.7%</span>
+        </div>
+        <div id="kpi-qqq-range" class="mt-1 text-xs text-slate-400 tabular-nums">최저 $422.19 · 최고 $529.51</div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+        <div class="text-xs font-medium text-slate-500">VIX 종가 (구간 평균)</div>
+        <div class="mt-1.5 flex items-baseline gap-2">
+          <span id="kpi-vix" class="text-2xl font-bold tabular-nums text-slate-900">16.49</span>
+          <span id="kpi-vix-avg" class="text-xs font-medium text-slate-500 tabular-nums">평균 18.2</span>
+        </div>
+        <div id="kpi-vix-max" class="mt-1 text-xs text-slate-400 tabular-nums">최고 VIX: 25.28</div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+        <div class="text-xs font-medium text-slate-500">동행 상관계수 (당일)</div>
+        <div class="mt-1.5 flex items-baseline gap-2">
+          <span id="kpi-corr-vix" class="text-2xl font-bold tabular-nums text-blue-600">-0.785</span>
+          <span class="text-xs font-medium text-slate-500">vs VIX</span>
+        </div>
+        <div id="kpi-corr-qqq" class="mt-1 text-xs text-slate-400 tabular-nums">vs SPY 3일 후행: +0.820</div>
+      </div>
+    </section>
+
+    <!-- 3단 비교 차트 -->
+    <section class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-5">
+      <div>
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-sm font-semibold text-slate-800">1. 미주갤 공포·탐욕 지수 (0~100)</h2>
+          <div class="flex items-center gap-3 text-xs text-slate-500">
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-rose-500/20 border border-rose-400"></span>극도의 공포 (0~24)</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-500/20 border border-emerald-400"></span>극도의 탐욕 (76~100)</span>
+          </div>
+        </div>
+        <div class="relative h-52">
+          <canvas id="chart-index"></canvas>
+        </div>
+      </div>
+
+      <div class="border-t border-slate-100 pt-4">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-sm font-semibold text-slate-800">2. S&P 500 (SPY) 종가 및 극단 심리 구간 시그널</h2>
+          <span class="text-xs text-slate-500">단위: USD ($)</span>
+        </div>
+        <div class="relative h-48">
+          <canvas id="chart-qqq"></canvas>
+        </div>
+      </div>
+
+      <div class="border-t border-slate-100 pt-4">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-sm font-semibold text-slate-800">3. VIX 변동성 지수</h2>
+          <span class="text-xs text-slate-500">기준선: 경계(20) · 공포(30)</span>
+        </div>
+        <div class="relative h-40">
+          <canvas id="chart-vix"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- 실시간 게시글 수집 & 반영 패널 -->
+    <section class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <div class="flex items-center gap-2">
+            <h2 class="text-sm font-semibold text-slate-800">실시간 게시글 수집 피드 및 지수 반영</h2>
+            <span id="stream-badge" class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600">대기 중</span>
+          </div>
+          <p class="mt-0.5 text-xs text-slate-500">
+            새 게시글이 들어오면 마지막 거래일의 원시지수·EMA 지수·차트·통계 표가 즉시 재계산됩니다. 로컬 수집기 JSON 파일도 바로 불러올 수 있습니다.
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" id="btn-stream-toggle" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 transition">
+            실시간 수집 시뮬레이션 시작
+          </button>
+          <label for="file-import" class="cursor-pointer px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+            JSON 파일 불러오기
+          </label>
+          <input id="file-import" type="file" accept=".json" class="hidden">
+        </div>
+      </div>
+
+      <div id="import-status" class="hidden text-xs px-3 py-2 rounded-lg bg-blue-50 text-blue-800 border border-blue-100"></div>
+
+      <!-- 수동 게시글 추가 폼 -->
+      <form id="manual-post-form" class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 bg-slate-50 p-3 rounded-xl border border-slate-100 text-xs">
+        <div class="sm:col-span-5">
+          <label for="in-post-title" class="block text-[11px] font-medium text-slate-500 mb-1">게시글 제목</label>
+          <input id="in-post-title" type="text" required placeholder="예: 이야 빅테크 세일 감사합니다 ㅋㅋ 한강물 온도 체크"
+                 class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+        </div>
+        <div class="sm:col-span-2">
+          <label for="in-post-sent" class="block text-[11px] font-medium text-slate-500 mb-1">감성 (-1 ~ +1)</label>
+          <input id="in-post-sent" type="number" min="-1" max="1" step="0.05" value="-0.75"
+                 class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-800 tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-500">
+        </div>
+        <div class="sm:col-span-3 flex items-end gap-3 pb-1.5">
+          <label class="inline-flex items-center gap-1.5 cursor-pointer select-none text-slate-700">
+            <input id="in-post-cap" type="checkbox" checked class="w-3.5 h-3.5 rounded border-slate-300 text-rose-600">
+            <span>투매·손실인증</span>
+          </label>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer select-none text-slate-700">
+            <input id="in-post-inv" type="checkbox" class="w-3.5 h-3.5 rounded border-slate-300 text-amber-600">
+            <span>인버스·숏</span>
+          </label>
+        </div>
+        <div class="sm:col-span-2 flex items-end">
+          <button type="submit" class="w-full px-3 py-1.5 rounded-lg font-semibold bg-slate-900 text-white hover:bg-slate-800 transition">
+            표에 반영
+          </button>
+        </div>
+      </form>
+
+      <!-- 실시간 수집 게시글 표 -->
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs text-left border-collapse">
+          <thead>
+            <tr class="border-b border-slate-200 text-slate-500">
+              <th class="py-2 pr-3 font-semibold">수집 시각</th>
+              <th class="py-2 px-3 font-semibold">게시글 제목</th>
+              <th class="py-2 px-3 font-semibold text-right">감성 점수</th>
+              <th class="py-2 px-3 font-semibold text-center">신호 태그</th>
+              <th class="py-2 pl-3 font-semibold text-right">반영 후 원시 / EMA</th>
+            </tr>
+          </thead>
+          <tbody id="live-posts-body" class="divide-y divide-slate-100 tabular-nums"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 백테스팅 검증 테이블 -->
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+        <h3 class="text-sm font-semibold text-slate-800">시차(Lag)별 S&P 500 (SPY) · VIX 상관관계</h3>
+        <p class="mt-0.5 text-xs text-slate-500">음수(-) 시차는 과거 S&P 500 수익률에 대한 후행성, 양수(+)는 향후 선행성을 의미합니다.</p>
+        <div class="mt-3 overflow-x-auto">
+          <table class="w-full text-xs text-left border-collapse">
+            <thead>
+              <tr class="border-b border-slate-200 text-slate-500">
+                <th class="py-2 pr-3 font-semibold">시차 (일)</th>
+                <th class="py-2 px-3 font-semibold text-right">SPY Pearson</th>
+                <th class="py-2 px-3 font-semibold text-right">SPY Spearman</th>
+                <th class="py-2 pl-3 font-semibold text-right">VIX Pearson</th>
+              </tr>
+            </thead>
+            <tbody id="lag-table-body" class="divide-y divide-slate-100 tabular-nums"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+        <h3 class="text-sm font-semibold text-slate-800">심리 구간별 향후 S&P 500 (SPY) 수익률 (역지표 검증)</h3>
+        <p class="mt-0.5 text-xs text-slate-500">각 심리 구간 진입 이후 5거래일·10거래일 평균 수익률과 상승 확률입니다.</p>
+        <div class="mt-3 overflow-x-auto">
+          <table class="w-full text-xs text-left border-collapse">
+            <thead>
+              <tr class="border-b border-slate-200 text-slate-500">
+                <th class="py-2 pr-3 font-semibold">심리 구간</th>
+                <th class="py-2 px-2 font-semibold text-right">일수</th>
+                <th class="py-2 px-2 font-semibold text-right">평균 VIX</th>
+                <th class="py-2 px-2 font-semibold text-right">5일 후</th>
+                <th class="py-2 px-2 font-semibold text-right">10일 후</th>
+                <th class="py-2 pl-2 font-semibold text-right">10일 승률</th>
+              </tr>
+            </thead>
+            <tbody id="regime-table-body" class="divide-y divide-slate-100 tabular-nums"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const DATA = {
+      series: [
+        {"date": "2026-01-02", "raw": 50.86, "ema": 50.86, "zone": "중립", "vix": 15.59, "spy": 596.69},
+        {"date": "2026-01-05", "raw": 46.84, "ema": 49.35, "zone": "중립", "vix": 19.4, "spy": 589.92},
+        {"date": "2026-01-06", "raw": 48.48, "ema": 49.09, "zone": "중립", "vix": 18.14, "spy": 598.29},
+        {"date": "2026-01-07", "raw": 52.05, "ema": 49.98, "zone": "중립", "vix": 18.68, "spy": 603.3},
+        {"date": "2026-01-08", "raw": 36.19, "ema": 45.84, "zone": "중립", "vix": 19.59, "spy": 591.07},
+        {"date": "2026-01-09", "raw": 19.44, "ema": 37.92, "zone": "공포", "vix": 20.15, "spy": 584.12},
+        {"date": "2026-01-12", "raw": 16.12, "ema": 38.35, "zone": "공포", "vix": 20.66, "spy": 582.49},
+        {"date": "2026-01-13", "raw": 35.14, "ema": 37.39, "zone": "공포", "vix": 18.22, "spy": 580.32},
+        {"date": "2026-01-14", "raw": 51.43, "ema": 41.6, "zone": "공포", "vix": 19.56, "spy": 581.51},
+        {"date": "2026-01-15", "raw": 40.12, "ema": 41.16, "zone": "공포", "vix": 18.44, "spy": 579.74},
+        {"date": "2026-01-16", "raw": 59.03, "ema": 46.52, "zone": "중립", "vix": 17.55, "spy": 585.41},
+        {"date": "2026-01-19", "raw": 57.95, "ema": 54.0, "zone": "중립", "vix": 15.91, "spy": 592.33},
+        {"date": "2026-01-20", "raw": 67.11, "ema": 57.94, "zone": "탐욕", "vix": 18.05, "spy": 592.21},
+        {"date": "2026-01-21", "raw": 68.3, "ema": 61.05, "zone": "탐욕", "vix": 16.22, "spy": 601.71},
+        {"date": "2026-01-22", "raw": 63.13, "ema": 61.67, "zone": "탐욕", "vix": 13.79, "spy": 609.06},
+        {"date": "2026-01-23", "raw": 57.65, "ema": 60.46, "zone": "탐욕", "vix": 15.56, "spy": 605.69},
+        {"date": "2026-01-26", "raw": 46.14, "ema": 54.91, "zone": "중립", "vix": 17.44, "spy": 606.24},
+        {"date": "2026-01-27", "raw": 32.54, "ema": 48.2, "zone": "중립", "vix": 18.79, "spy": 598.05},
+        {"date": "2026-01-28", "raw": 57.7, "ema": 51.05, "zone": "중립", "vix": 20.36, "spy": 602.14},
+        {"date": "2026-01-29", "raw": 54.93, "ema": 52.21, "zone": "중립", "vix": 21.82, "spy": 601.39},
+        {"date": "2026-01-30", "raw": 58.21, "ema": 54.01, "zone": "중립", "vix": 18.35, "spy": 598.28},
+        {"date": "2026-02-02", "raw": 41.28, "ema": 51.19, "zone": "중립", "vix": 17.4, "spy": 597.15},
+        {"date": "2026-02-03", "raw": 51.2, "ema": 51.19, "zone": "중립", "vix": 14.5, "spy": 606.27},
+        {"date": "2026-02-04", "raw": 53.75, "ema": 51.96, "zone": "중립", "vix": 18.1, "spy": 609.26},
+        {"date": "2026-02-05", "raw": 59.7, "ema": 54.28, "zone": "중립", "vix": 17.07, "spy": 606.7},
+        {"date": "2026-02-06", "raw": 45.66, "ema": 51.7, "zone": "중립", "vix": 17.67, "spy": 604.94},
+        {"date": "2026-02-09", "raw": 49.4, "ema": 52.74, "zone": "중립", "vix": 16.58, "spy": 608.89},
+        {"date": "2026-02-10", "raw": 55.5, "ema": 53.57, "zone": "중립", "vix": 17.75, "spy": 612.43},
+        {"date": "2026-02-11", "raw": 62.41, "ema": 56.22, "zone": "탐욕", "vix": 18.8, "spy": 616.55},
+        {"date": "2026-02-12", "raw": 61.08, "ema": 57.68, "zone": "탐욕", "vix": 17.1, "spy": 620.63},
+        {"date": "2026-02-13", "raw": 70.91, "ema": 61.65, "zone": "탐욕", "vix": 14.97, "spy": 635.46},
+        {"date": "2026-02-16", "raw": 67.11, "ema": 61.56, "zone": "탐욕", "vix": 14.57, "spy": 631.08},
+        {"date": "2026-02-17", "raw": 57.67, "ema": 60.39, "zone": "탐욕", "vix": 14.43, "spy": 628.09},
+        {"date": "2026-02-18", "raw": 18.57, "ema": 47.84, "zone": "중립", "vix": 16.72, "spy": 624.19},
+        {"date": "2026-02-19", "raw": 45.27, "ema": 47.07, "zone": "중립", "vix": 17.1, "spy": 630.05},
+        {"date": "2026-02-20", "raw": 54.53, "ema": 49.31, "zone": "중립", "vix": 20.0, "spy": 636.97},
+        {"date": "2026-02-23", "raw": 62.32, "ema": 55.88, "zone": "탐욕", "vix": 17.83, "spy": 638.27},
+        {"date": "2026-02-24", "raw": 50.25, "ema": 54.19, "zone": "중립", "vix": 19.09, "spy": 631.85},
+        {"date": "2026-02-25", "raw": 19.09, "ema": 43.66, "zone": "공포", "vix": 17.31, "spy": 623.48},
+        {"date": "2026-02-26", "raw": 37.54, "ema": 41.82, "zone": "공포", "vix": 16.47, "spy": 628.6},
+        {"date": "2026-02-27", "raw": 21.32, "ema": 35.67, "zone": "공포", "vix": 18.78, "spy": 613.78},
+        {"date": "2026-03-02", "raw": 13.42, "ema": 36.57, "zone": "공포", "vix": 20.24, "spy": 603.6},
+        {"date": "2026-03-03", "raw": 8.92, "ema": 28.28, "zone": "공포", "vix": 24.33, "spy": 591.96},
+        {"date": "2026-03-04", "raw": 10.29, "ema": 22.88, "zone": "극도의 공포", "vix": 21.46, "spy": 578.93},
+        {"date": "2026-03-05", "raw": 12.9, "ema": 19.89, "zone": "극도의 공포", "vix": 25.17, "spy": 566.63},
+        {"date": "2026-03-06", "raw": 12.5, "ema": 17.67, "zone": "극도의 공포", "vix": 23.08, "spy": 555.32},
+        {"date": "2026-03-09", "raw": 13.71, "ema": 30.64, "zone": "공포", "vix": 25.28, "spy": 543.59},
+        {"date": "2026-03-10", "raw": 21.43, "ema": 27.88, "zone": "공포", "vix": 23.21, "spy": 544.19},
+        {"date": "2026-03-11", "raw": 49.99, "ema": 34.51, "zone": "공포", "vix": 20.54, "spy": 554.12},
+        {"date": "2026-03-12", "raw": 69.13, "ema": 44.9, "zone": "공포", "vix": 18.65, "spy": 560.82},
+        {"date": "2026-03-13", "raw": 72.5, "ema": 53.18, "zone": "중립", "vix": 15.89, "spy": 567.38},
+        {"date": "2026-03-16", "raw": 72.46, "ema": 60.69, "zone": "탐욕", "vix": 15.19, "spy": 571.99},
+        {"date": "2026-03-17", "raw": 71.64, "ema": 63.97, "zone": "탐욕", "vix": 13.49, "spy": 580.38},
+        {"date": "2026-03-18", "raw": 72.77, "ema": 66.61, "zone": "탐욕", "vix": 12.57, "spy": 588.67},
+        {"date": "2026-03-19", "raw": 71.88, "ema": 68.19, "zone": "탐욕", "vix": 12.51, "spy": 597.47},
+        {"date": "2026-03-20", "raw": 70.53, "ema": 68.9, "zone": "탐욕", "vix": 14.25, "spy": 604.0},
+        {"date": "2026-03-23", "raw": 63.9, "ema": 63.34, "zone": "탐욕", "vix": 16.9, "spy": 604.82},
+        {"date": "2026-03-24", "raw": 67.03, "ema": 64.45, "zone": "탐욕", "vix": 14.91, "spy": 614.1},
+        {"date": "2026-03-25", "raw": 55.71, "ema": 61.83, "zone": "탐욕", "vix": 15.96, "spy": 606.7},
+        {"date": "2026-03-26", "raw": 63.83, "ema": 62.43, "zone": "탐욕", "vix": 16.53, "spy": 613.69},
+        {"date": "2026-03-27", "raw": 38.81, "ema": 55.34, "zone": "탐욕", "vix": 19.71, "spy": 601.95},
+        {"date": "2026-03-30", "raw": 44.13, "ema": 52.61, "zone": "중립", "vix": 18.45, "spy": 601.19},
+        {"date": "2026-03-31", "raw": 35.41, "ema": 47.45, "zone": "중립", "vix": 18.63, "spy": 606.84},
+        {"date": "2026-04-01", "raw": 56.14, "ema": 50.06, "zone": "중립", "vix": 19.43, "spy": 611.85},
+        {"date": "2026-04-02", "raw": 62.69, "ema": 53.85, "zone": "중립", "vix": 18.8, "spy": 619.8},
+        {"date": "2026-04-03", "raw": 66.13, "ema": 57.53, "zone": "탐욕", "vix": 18.38, "spy": 627.25},
+        {"date": "2026-04-06", "raw": 58.52, "ema": 57.31, "zone": "탐욕", "vix": 16.77, "spy": 624.31},
+        {"date": "2026-04-07", "raw": 54.3, "ema": 56.41, "zone": "탐욕", "vix": 15.52, "spy": 618.88},
+        {"date": "2026-04-08", "raw": 48.18, "ema": 53.94, "zone": "중립", "vix": 15.16, "spy": 625.16},
+        {"date": "2026-04-09", "raw": 52.17, "ema": 53.41, "zone": "중립", "vix": 19.41, "spy": 622.28},
+        {"date": "2026-04-10", "raw": 42.55, "ema": 50.15, "zone": "중립", "vix": 20.96, "spy": 612.22},
+        {"date": "2026-04-13", "raw": 18.12, "ema": 42.68, "zone": "공포", "vix": 19.23, "spy": 604.99},
+        {"date": "2026-04-14", "raw": 14.2, "ema": 34.14, "zone": "공포", "vix": 19.3, "spy": 598.23},
+        {"date": "2026-04-15", "raw": 36.36, "ema": 34.8, "zone": "공포", "vix": 21.77, "spy": 603.36},
+        {"date": "2026-04-16", "raw": 45.68, "ema": 38.07, "zone": "공포", "vix": 18.45, "spy": 601.61},
+        {"date": "2026-04-17", "raw": 63.59, "ema": 45.72, "zone": "중립", "vix": 17.33, "spy": 604.84},
+        {"date": "2026-04-20", "raw": 53.45, "ema": 51.95, "zone": "중립", "vix": 18.67, "spy": 606.31},
+        {"date": "2026-04-21", "raw": 58.33, "ema": 53.86, "zone": "중립", "vix": 16.67, "spy": 609.18},
+        {"date": "2026-04-22", "raw": 55.4, "ema": 54.32, "zone": "중립", "vix": 17.05, "spy": 614.41},
+        {"date": "2026-04-23", "raw": 56.42, "ema": 54.95, "zone": "중립", "vix": 17.17, "spy": 613.7},
+        {"date": "2026-04-24", "raw": 61.44, "ema": 56.9, "zone": "탐욕", "vix": 17.94, "spy": 615.17},
+        {"date": "2026-04-27", "raw": 48.13, "ema": 54.13, "zone": "중립", "vix": 19.39, "spy": 608.94},
+        {"date": "2026-04-28", "raw": 42.52, "ema": 50.65, "zone": "중립", "vix": 18.18, "spy": 608.08},
+        {"date": "2026-04-29", "raw": 32.06, "ema": 45.07, "zone": "중립", "vix": 19.55, "spy": 602.43},
+        {"date": "2026-04-30", "raw": 24.71, "ema": 38.96, "zone": "공포", "vix": 16.94, "spy": 595.28},
+        {"date": "2026-05-01", "raw": 40.5, "ema": 39.42, "zone": "공포", "vix": 19.32, "spy": 595.52},
+        {"date": "2026-05-04", "raw": 38.27, "ema": 45.26, "zone": "중립", "vix": 18.23, "spy": 594.59},
+        {"date": "2026-05-05", "raw": 52.51, "ema": 47.43, "zone": "중립", "vix": 17.52, "spy": 595.74},
+        {"date": "2026-05-06", "raw": 51.45, "ema": 48.64, "zone": "중립", "vix": 17.32, "spy": 599.02},
+        {"date": "2026-05-07", "raw": 62.13, "ema": 52.69, "zone": "중립", "vix": 16.82, "spy": 602.98},
+        {"date": "2026-05-08", "raw": 64.59, "ema": 56.26, "zone": "탐욕", "vix": 18.19, "spy": 608.31},
+        {"date": "2026-05-11", "raw": 64.47, "ema": 58.96, "zone": "탐욕", "vix": 15.24, "spy": 606.41},
+        {"date": "2026-05-12", "raw": 55.69, "ema": 57.98, "zone": "탐욕", "vix": 17.17, "spy": 601.58},
+        {"date": "2026-05-13", "raw": 45.31, "ema": 54.18, "zone": "중립", "vix": 16.95, "spy": 600.86},
+        {"date": "2026-05-14", "raw": 20.57, "ema": 44.09, "zone": "공포", "vix": 18.64, "spy": 590.2},
+        {"date": "2026-05-15", "raw": 12.13, "ema": 34.5, "zone": "공포", "vix": 21.72, "spy": 579.11},
+        {"date": "2026-05-18", "raw": 10.28, "ema": 35.21, "zone": "공포", "vix": 22.03, "spy": 570.77},
+        {"date": "2026-05-19", "raw": 12.13, "ema": 28.28, "zone": "공포", "vix": 23.39, "spy": 567.27},
+        {"date": "2026-05-20", "raw": 29.14, "ema": 28.54, "zone": "공포", "vix": 21.26, "spy": 569.95},
+        {"date": "2026-05-21", "raw": 35.85, "ema": 30.73, "zone": "공포", "vix": 20.06, "spy": 564.02},
+        {"date": "2026-05-22", "raw": 43.0, "ema": 34.41, "zone": "공포", "vix": 19.88, "spy": 559.44},
+        {"date": "2026-05-25", "raw": 53.77, "ema": 48.65, "zone": "중립", "vix": 18.59, "spy": 570.21},
+        {"date": "2026-05-26", "raw": 55.21, "ema": 50.62, "zone": "중립", "vix": 18.06, "spy": 567.85},
+        {"date": "2026-05-27", "raw": 64.0, "ema": 54.63, "zone": "중립", "vix": 16.31, "spy": 572.37},
+        {"date": "2026-05-28", "raw": 47.79, "ema": 52.58, "zone": "중립", "vix": 17.74, "spy": 564.66},
+        {"date": "2026-05-29", "raw": 51.68, "ema": 52.31, "zone": "중립", "vix": 17.78, "spy": 565.18},
+        {"date": "2026-06-01", "raw": 30.63, "ema": 47.65, "zone": "중립", "vix": 22.11, "spy": 559.31},
+        {"date": "2026-06-02", "raw": 36.61, "ema": 44.34, "zone": "공포", "vix": 21.33, "spy": 557.95},
+        {"date": "2026-06-03", "raw": 52.77, "ema": 46.87, "zone": "중립", "vix": 17.98, "spy": 563.24},
+        {"date": "2026-06-04", "raw": 41.33, "ema": 45.21, "zone": "중립", "vix": 19.22, "spy": 550.64},
+        {"date": "2026-06-05", "raw": 48.47, "ema": 46.19, "zone": "중립", "vix": 17.36, "spy": 554.05},
+        {"date": "2026-06-08", "raw": 41.08, "ema": 48.92, "zone": "중립", "vix": 17.57, "spy": 556.43},
+        {"date": "2026-06-09", "raw": 58.27, "ema": 51.73, "zone": "중립", "vix": 18.84, "spy": 551.77},
+        {"date": "2026-06-10", "raw": 35.38, "ema": 46.82, "zone": "중립", "vix": 21.52, "spy": 541.69},
+        {"date": "2026-06-11", "raw": 27.44, "ema": 41.01, "zone": "공포", "vix": 17.93, "spy": 542.23},
+        {"date": "2026-06-12", "raw": 32.66, "ema": 38.5, "zone": "공포", "vix": 18.7, "spy": 538.57},
+        {"date": "2026-06-15", "raw": 54.84, "ema": 50.6, "zone": "중립", "vix": 16.91, "spy": 542.32},
+        {"date": "2026-06-16", "raw": 55.11, "ema": 51.96, "zone": "중립", "vix": 18.86, "spy": 545.74},
+        {"date": "2026-06-17", "raw": 67.92, "ema": 56.74, "zone": "탐욕", "vix": 15.63, "spy": 555.56},
+        {"date": "2026-06-18", "raw": 64.5, "ema": 59.07, "zone": "탐욕", "vix": 16.49, "spy": 553.24}
+      ],
+      lags: [
+        {"lag_days": -5, "spy_pearson": 0.935, "spy_spearman": 0.923, "vix_pearson": -0.067},
+        {"lag_days": -3, "spy_pearson": 0.865, "spy_spearman": 0.839, "vix_pearson": -0.473},
+        {"lag_days": -1, "spy_pearson": 0.494, "spy_spearman": 0.420, "vix_pearson": -0.759},
+        {"lag_days": 0,  "spy_pearson": 0.494, "spy_spearman": 0.420, "vix_pearson": -0.785},
+        {"lag_days": 1,  "spy_pearson": 0.231, "spy_spearman": 0.132, "vix_pearson": -0.697},
+        {"lag_days": 3,  "spy_pearson": 0.159, "spy_spearman": 0.048, "vix_pearson": -0.318},
+        {"lag_days": 5,  "spy_pearson": 0.006, "spy_spearman": -0.081, "vix_pearson": 0.115}
+      ],
+      regimes: [
+        {"zone": "극도의 공포", "days": 3, "avg_vix": 23.23, "fwd_5d": -1.62, "fwd_10d": 7.56, "win_rate": 100.0},
+        {"zone": "공포", "days": 30, "avg_vix": 20.06, "fwd_5d": -0.37, "fwd_10d": 0.04, "win_rate": 42.9},
+        {"zone": "중립", "days": 58, "avg_vix": 18.10, "fwd_5d": -0.64, "fwd_10d": -1.79, "win_rate": 36.5},
+        {"zone": "탐욕", "days": 29, "avg_vix": 16.02, "fwd_5d": -0.53, "fwd_10d": -1.45, "win_rate": 48.1}
+      ]
+    };
+
+    const state = {
+      range: 'all',
+      startIdx: 0,
+      endIdx: DATA.series.length - 1,
+      showRaw: true,
+      showMarkers: true
+    };
+    let chartIndex = null, chartQqq = null, chartVix = null;
+
+    const zoneBandPlugin = {
+      id: 'zoneBands',
+      beforeDraw(chart) {
+        const { ctx, chartArea, scales: { y } } = chart;
+        if (!chartArea || !y) return;
+        const { left, right } = chartArea;
+        ctx.save();
+        // 극도의 공포 (0~25)
+        ctx.fillStyle = 'rgba(244, 63, 94, 0.08)';
+        ctx.fillRect(left, y.getPixelForValue(25), right - left, y.getPixelForValue(0) - y.getPixelForValue(25));
+        // 극도의 탐욕 (75~100)
+        ctx.fillStyle = 'rgba(16, 185, 129, 0.08)';
+        ctx.fillRect(left, y.getPixelForValue(100), right - left, y.getPixelForValue(75) - y.getPixelForValue(100));
+        // 중립 50선
+        ctx.strokeStyle = 'rgba(100, 116, 139, 0.45)';
+        ctx.setLineDash([4, 4]);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(left, y.getPixelForValue(50));
+        ctx.lineTo(right, y.getPixelForValue(50));
+        ctx.stroke();
+        ctx.restore();
+      }
+    };
+
+    const vixRefPlugin = {
+      id: 'vixRefs',
+      beforeDraw(chart) {
+        const { ctx, chartArea, scales: { y } } = chart;
+        if (!chartArea || !y) return;
+        const { left, right } = chartArea;
+        ctx.save();
+        [20, 30].forEach((lvl, idx) => {
+          if (lvl < y.min || lvl > y.max) return;
+          ctx.strokeStyle = idx === 0 ? 'rgba(100, 116, 139, 0.5)' : 'rgba(225, 29, 72, 0.55)';
+          ctx.setLineDash(idx === 0 ? [4, 4] : [2, 3]);
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(left, y.getPixelForValue(lvl));
+          ctx.lineTo(right, y.getPixelForValue(lvl));
+          ctx.stroke();
+        });
+        ctx.restore();
+      }
+    };
+
+    function getFilteredSeries() {
+      return DATA.series.slice(state.startIdx, state.endIdx + 1);
+    }
+
+    function pearsonCorr(xs, ys) {
+      const n = xs.length;
+      if (n < 3) return null;
+      const mx = xs.reduce((a, b) => a + b, 0) / n;
+      const my = ys.reduce((a, b) => a + b, 0) / n;
+      let num = 0, dx2 = 0, dy2 = 0;
+      for (let i = 0; i < n; i++) {
+        const dx = xs[i] - mx;
+        const dy = ys[i] - my;
+        num += dx * dy;
+        dx2 += dx * dx;
+        dy2 += dy * dy;
+      }
+      const den = Math.sqrt(dx2 * dy2);
+      return den > 1e-12 ? num / den : null;
+    }
+
+    function rankArray(arr) {
+      const sorted = arr.map((v, i) => ({ v, i })).sort((a, b) => a.v - b.v);
+      const ranks = new Array(arr.length);
+      for (let i = 0; i < sorted.length; ) {
+        let j = i;
+        while (j + 1 < sorted.length && sorted[j + 1].v === sorted[i].v) j++;
+        const avgRank = (i + j) / 2 + 1;
+        for (let k = i; k <= j; k++) ranks[sorted[k].i] = avgRank;
+        i = j + 1;
+      }
+      return ranks;
+    }
+
+    function spearmanCorr(xs, ys) {
+      if (xs.length < 3) return null;
+      return pearsonCorr(rankArray(xs), rankArray(ys));
+    }
+
+    function computeDynamicStats(rows) {
+      const lags = [-5, -3, -1, 0, 1, 3, 5];
+      const lagStats = lags.map(lag => {
+        const qx = [], qy = [], vx = [], vy = [];
+        for (let i = 0; i < rows.length; i++) {
+          if (lag < 0) {
+            const p = Math.abs(lag);
+            if (i - p >= 0) {
+              qx.push(rows[i].ema);
+              qy.push(rows[i].spy / rows[i - p].spy - 1);
+              vx.push(rows[i].ema);
+              vy.push(rows[i - p].vix);
+            }
+          } else if (lag === 0) {
+            if (i >= 1) {
+              qx.push(rows[i].ema);
+              qy.push(rows[i].spy / rows[i - 1].spy - 1);
+            }
+            vx.push(rows[i].ema);
+            vy.push(rows[i].vix);
+          } else {
+            if (i + lag < rows.length) {
+              qx.push(rows[i].ema);
+              qy.push(rows[i + lag].spy / rows[i].spy - 1);
+              vx.push(rows[i].ema);
+              vy.push(rows[i + lag].vix);
+            }
+          }
+        }
+        return {
+          lag_days: lag,
+          spy_pearson: pearsonCorr(qx, qy),
+          spy_spearman: spearmanCorr(qx, qy),
+          vix_pearson: pearsonCorr(vx, vy)
+        };
+      });
+
+      const order = ['극도의 공포', '공포', '중립', '탐욕', '극도의 탐욕'];
+      const buckets = {};
+      order.forEach(z => { buckets[z] = { zone: z, days: 0, vixSum: 0, f5: [], f10: [] }; });
+      for (let i = 0; i < rows.length; i++) {
+        const b = buckets[rows[i].zone];
+        if (!b) continue;
+        b.days += 1;
+        b.vixSum += rows[i].vix;
+        if (i + 5 < rows.length) b.f5.push((rows[i + 5].spy / rows[i].spy - 1) * 100);
+        if (i + 10 < rows.length) b.f10.push((rows[i + 10].spy / rows[i].spy - 1) * 100);
+      }
+      const regimeStats = order
+        .map(z => buckets[z])
+        .filter(b => b.days > 0)
+        .map(b => ({
+          zone: b.zone,
+          days: b.days,
+          avg_vix: b.vixSum / b.days,
+          fwd_5d: b.f5.length ? b.f5.reduce((a, c) => a + c, 0) / b.f5.length : null,
+          fwd_10d: b.f10.length ? b.f10.reduce((a, c) => a + c, 0) / b.f10.length : null,
+          win_rate: b.f10.length ? (b.f10.filter(v => v > 0).length / b.f10.length) * 100 : null
+        }));
+
+      return { lagStats, regimeStats };
+    }
+
+    function zoneBadgeStyle(zone) {
+      if (zone === '극도의 공포') return 'bg-rose-100 text-rose-800';
+      if (zone === '공포') return 'bg-orange-100 text-orange-800';
+      if (zone === '중립') return 'bg-slate-100 text-slate-700';
+      if (zone === '탐욕') return 'bg-emerald-100 text-emerald-800';
+      return 'bg-teal-100 text-teal-800';
+    }
+
+    function updateKPIs(rows) {
+      const first = rows[0];
+      const last = rows[rows.length - 1];
+      document.getElementById('date-span-label').textContent = `${first.date} ~ ${last.date} (${rows.length}일)`;
+
+      document.getElementById('kpi-ema').textContent = last.ema.toFixed(1);
+      const zEl = document.getElementById('kpi-zone');
+      zEl.textContent = last.zone;
+      zEl.className = `px-2 py-0.5 text-xs font-semibold rounded-full ${zoneBadgeStyle(last.zone)}`;
+      document.getElementById('kpi-raw').textContent = `원시 지수: ${last.raw.toFixed(1)}`;
+
+      const qqqRet = ((last.spy / first.spy) - 1) * 100;
+      const qqqPrices = rows.map(r => r.spy);
+      document.getElementById('kpi-qqq').textContent = `$${last.spy.toFixed(2)}`;
+      const retEl = document.getElementById('kpi-qqq-ret');
+      retEl.textContent = `${qqqRet >= 0 ? '+' : ''}${qqqRet.toFixed(1)}%`;
+      retEl.className = `text-xs font-semibold tabular-nums ${qqqRet >= 0 ? 'text-emerald-600' : 'text-rose-600'}`;
+      document.getElementById('kpi-qqq-range').textContent = `최저 $${Math.min(...qqqPrices).toFixed(2)} · 최고 $${Math.max(...qqqPrices).toFixed(2)}`;
+
+      const vixVals = rows.map(r => r.vix);
+      const avgVix = vixVals.reduce((a, b) => a + b, 0) / vixVals.length;
+      document.getElementById('kpi-vix').textContent = last.vix.toFixed(2);
+      document.getElementById('kpi-vix-avg').textContent = `평균 ${avgVix.toFixed(1)}`;
+      document.getElementById('kpi-vix-max').textContent = `최고 VIX: ${Math.max(...vixVals).toFixed(2)}`;
+    }
+
+    function renderCharts() {
+      const rows = getFilteredSeries();
+      updateKPIs(rows);
+
+      const labels = rows.map(r => r.date);
+      const emaData = rows.map(r => r.ema);
+      const rawData = rows.map(r => r.raw);
+      const qqqData = rows.map(r => r.spy);
+      const vixData = rows.map(r => r.vix);
+      const fearDots = rows.map(r => (r.ema < 25 ? r.spy : null));
+      const greedDots = rows.map(r => (r.ema > 75 ? r.spy : null));
+
+      const commonOptions = {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        animation: { duration: 180 },
+        plugins: {
+          legend: { position: 'top', align: 'end', labels: { boxWidth: 10, font: { size: 11 } } }
+        },
+        scales: {
+          x: {
+            grid: { display: false },
+            ticks: { maxTicksLimit: 8, maxRotation: 0, font: { size: 11 }, color: '#64748b' }
+          }
+        }
+      };
+
+      if (chartIndex) chartIndex.destroy();
+      chartIndex = new Chart(document.getElementById('chart-index'), {
+        type: 'line',
+        plugins: [zoneBandPlugin],
+        data: {
+          labels,
+          datasets: [
+            {
+              label: '미주갤 공포·탐욕 지수 (EMA)',
+              data: emaData,
+              borderColor: '#2563eb',
+              backgroundColor: '#2563eb',
+              borderWidth: 2.2,
+              pointRadius: 0,
+              tension: 0.25
+            },
+            {
+              label: '원시 지수',
+              data: rawData,
+              hidden: !state.showRaw,
+              borderColor: '#94a3b8',
+              borderWidth: 1.2,
+              borderDash: [3, 3],
+              pointRadius: 0,
+              tension: 0.2
+            }
+          ]
+        },
+        options: {
+          ...commonOptions,
+          scales: {
+            ...commonOptions.scales,
+            y: { min: 0, max: 100, ticks: { stepSize: 25, font: { size: 11 }, color: '#64748b' }, grid: { color: '#f1f5f9' } }
+          }
+        }
+      });
+
+      if (chartQqq) chartQqq.destroy();
+      chartQqq = new Chart(document.getElementById('chart-qqq'), {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [
+            {
+              label: 'S&P 500 (SPY) 종가 ($)',
+              data: qqqData,
+              borderColor: '#0f172a',
+              backgroundColor: 'rgba(15, 23, 42, 0.06)',
+              fill: true,
+              borderWidth: 2,
+              pointRadius: 0,
+              tension: 0.2
+            },
+            {
+              label: '극도의 공포 (<25)',
+              data: fearDots,
+              hidden: !state.showMarkers,
+              showLine: false,
+              pointRadius: 5,
+              pointHoverRadius: 7,
+              backgroundColor: '#e11d48',
+              borderColor: '#ffffff',
+              borderWidth: 1.5
+            },
+            {
+              label: '극도의 탐욕 (>75)',
+              data: greedDots,
+              hidden: !state.showMarkers,
+              showLine: false,
+              pointRadius: 5,
+              pointHoverRadius: 7,
+              backgroundColor: '#059669',
+              borderColor: '#ffffff',
+              borderWidth: 1.5
+            }
+          ]
+        },
+        options: {
+          ...commonOptions,
+          scales: {
+            ...commonOptions.scales,
+            y: { ticks: { font: { size: 11 }, color: '#64748b', callback: v => `$${v}` }, grid: { color: '#f1f5f9' } }
+          }
+        }
+      });
+
+      if (chartVix) chartVix.destroy();
+      chartVix = new Chart(document.getElementById('chart-vix'), {
+        type: 'line',
+        plugins: [vixRefPlugin],
+        data: {
+          labels,
+          datasets: [
+            {
+              label: 'VIX 종가',
+              data: vixData,
+              borderColor: '#ea580c',
+              backgroundColor: 'rgba(234, 88, 12, 0.12)',
+              fill: true,
+              borderWidth: 1.8,
+              pointRadius: 0,
+              tension: 0.2
+            }
+          ]
+        },
+        options: {
+          ...commonOptions,
+          scales: {
+            ...commonOptions.scales,
+            y: { suggestedMin: 10, suggestedMax: 32, ticks: { font: { size: 11 }, color: '#64748b' }, grid: { color: '#f1f5f9' } }
+          }
+        }
+      });
+    }
+
+    function fmtCorr(val) {
+      return val === null || Number.isNaN(val) ? '—' : val.toFixed(3);
+    }
+
+    function fmtPct(val) {
+      if (val === null || Number.isNaN(val)) return '—';
+      return `${val >= 0 ? '+' : ''}${val.toFixed(2)}%`;
+    }
+
+    function renderTables(rows) {
+      const { lagStats, regimeStats } = computeDynamicStats(rows);
+
+      const lag0 = lagStats.find(r => r.lag_days === 0);
+      const lagM3 = lagStats.find(r => r.lag_days === -3);
+      document.getElementById('kpi-corr-vix').textContent = lag0 ? fmtCorr(lag0.vix_pearson) : '—';
+      document.getElementById('kpi-corr-qqq').textContent = `vs SPY 3일 후행: ${lagM3 && lagM3.spy_pearson !== null ? (lagM3.spy_pearson >= 0 ? '+' : '') + lagM3.spy_pearson.toFixed(3) : '—'}`;
+
+      const lagBody = document.getElementById('lag-table-body');
+      lagBody.innerHTML = lagStats.map(row => {
+        const highlight = row.lag_days === 0 ? 'bg-blue-50/70 font-semibold' : '';
+        const lagText = row.lag_days === 0 ? '0 (당일)' : (row.lag_days > 0 ? `+${row.lag_days}일 (선행)` : `${row.lag_days}일 (후행)`);
+        const vixClass = row.vix_pearson !== null && row.vix_pearson <= -0.5 ? 'text-blue-600 font-semibold' : '';
+        return `<tr class="${highlight}">
+          <td class="py-2 pr-3 text-slate-700">${lagText}</td>
+          <td class="py-2 px-3 text-right">${fmtCorr(row.spy_pearson)}</td>
+          <td class="py-2 px-3 text-right">${fmtCorr(row.spy_spearman)}</td>
+          <td class="py-2 pl-3 text-right ${vixClass}">${fmtCorr(row.vix_pearson)}</td>
+        </tr>`;
+      }).join('');
+
+      const regBody = document.getElementById('regime-table-body');
+      regBody.innerHTML = regimeStats.map(r => {
+        const c5 = r.fwd_5d === null ? 'text-slate-400' : (r.fwd_5d >= 0 ? 'text-emerald-600' : 'text-rose-600');
+        const c10 = r.fwd_10d === null ? 'text-slate-400' : (r.fwd_10d >= 0 ? 'text-emerald-600 font-semibold' : 'text-rose-600');
+        return `<tr>
+          <td class="py-2 pr-3"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${zoneBadgeStyle(r.zone)}">${r.zone}</span></td>
+          <td class="py-2 px-2 text-right text-slate-600">${r.days}일</td>
+          <td class="py-2 px-2 text-right text-slate-700">${r.avg_vix.toFixed(2)}</td>
+          <td class="py-2 px-2 text-right ${c5}">${fmtPct(r.fwd_5d)}</td>
+          <td class="py-2 px-2 text-right ${c10}">${fmtPct(r.fwd_10d)}</td>
+          <td class="py-2 pl-2 text-right text-slate-700">${r.win_rate === null ? '—' : r.win_rate.toFixed(1) + '%'}</td>
+        </tr>`;
+      }).join('');
+    }
+
+    const sliderStart = document.getElementById('slider-start');
+    const sliderEnd = document.getElementById('slider-end');
+    const labelStartDate = document.getElementById('label-start-date');
+    const labelEndDate = document.getElementById('label-end-date');
+
+    function syncRangeUI() {
+      sliderStart.value = String(state.startIdx);
+      sliderEnd.value = String(state.endIdx);
+      labelStartDate.textContent = DATA.series[state.startIdx].date;
+      labelEndDate.textContent = DATA.series[state.endIdx].date;
+    }
+
+    function setActivePresetButton(activeKey) {
+      document.querySelectorAll('.range-btn').forEach(b => {
+        const active = b.dataset.range === activeKey;
+        b.className = active
+          ? 'range-btn whitespace-nowrap px-3 py-1.5 text-xs font-semibold rounded-lg bg-white text-slate-900 shadow-sm transition'
+          : 'range-btn whitespace-nowrap px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition';
+      });
+    }
+
+    function refreshAll() {
+      syncRangeUI();
+      const rows = getFilteredSeries();
+      renderTables(rows);
+      renderCharts();
+    }
+
+    document.querySelectorAll('.range-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.range;
+        const maxIdx = DATA.series.length - 1;
+        state.range = key;
+        if (key === 'all') {
+          state.startIdx = 0;
+          state.endIdx = maxIdx;
+        } else if (key === 'crash') {
+          state.startIdx = 35;
+          state.endIdx = 64;
+        } else if (key === '60') {
+          state.startIdx = Math.max(0, maxIdx - 59);
+          state.endIdx = maxIdx;
+        } else if (key === '30') {
+          state.startIdx = Math.max(0, maxIdx - 29);
+          state.endIdx = maxIdx;
+        }
+        setActivePresetButton(key);
+        const liveFeed = [
+      { time: '17:58:12', title: 'S&P500 적립식 오늘도 기계적으로 매수 완료', sent: 0.35, cap: false, inv: false, raw: 64.5, ema: 59.1 },
+      { time: '17:55:40', title: '엔비디아 실적 앞두고 프리장 변동성 장난 아니네', sent: -0.15, cap: false, inv: false, raw: 62.8, ema: 58.6 },
+      { time: '17:52:05', title: '속스 숏 친 애들 지금 숨 쉬고 있냐 ㅋㅋ', sent: 0.70, cap: false, inv: false, raw: 65.2, ema: 59.3 }
+    ];
+
+    const SAMPLE_STREAM_POSTS = [
+      { title: '이야 빅테크 세일 감사합니다 ㅋㅋ 지하 3층 열어주네', sent: -0.80, cap: true, inv: false },
+      { title: 'SQQQ 비중 늘렸다 이번 주 CPI 불안함', sent: -0.55, cap: false, inv: true },
+      { title: '계좌 녹아서 앱 지운다 다들 성투해라', sent: -0.90, cap: true, inv: false },
+      { title: '역시 미장은 우상향이지 눌림목 감사히 줍줍', sent: 0.65, cap: false, inv: false },
+      { title: 'FOMC 의사록 무난하네 S&P500 신고가 가자', sent: 0.75, cap: false, inv: false },
+      { title: 'VIX 20 넘어가네 일단 현금 비중 확보함', sent: -0.40, cap: false, inv: true },
+      { title: '속쓸 물타다 손절했다 국장이나 갈 걸', sent: -0.85, cap: true, inv: false },
+      { title: '숏 뚝배기 다 깨지네 불기둥 미쳤다', sent: 0.85, cap: false, inv: false }
+    ];
+
+    let streamTimer = null;
+    let streamCursor = 0;
+
+    function classifyZoneJS(score) {
+      if (score < 25) return '극도의 공포';
+      if (score < 45) return '공포';
+      if (score <= 55) return '중립';
+      if (score <= 75) return '탐욕';
+      return '극도의 탐욕';
+    }
+
+    function nowTimeStr() {
+      const d = new Date();
+      return d.toTimeString().slice(0, 8);
+    }
+
+    function ingestPost({ title, sent, cap, inv }) {
+      const last = DATA.series[DATA.series.length - 1];
+      const prev = DATA.series[DATA.series.length - 2] || last;
+
+      // 게시글 1건이 당일 원시지수에 주는 증분 반영 (텍스트 + 투매/인버스 페널티)
+      const postScore = Math.max(0, Math.min(100, 50 * (1 + sent) - (cap ? 14 : 0) - (inv ? 10 : 0)));
+      const newRaw = Math.max(0, Math.min(100, last.raw * 0.82 + postScore * 0.18));
+      const newEma = Math.max(0, Math.min(100, 0.30 * newRaw + 0.70 * prev.ema));
+
+      last.raw = Number(newRaw.toFixed(2));
+      last.ema = Number(newEma.toFixed(2));
+      last.zone = classifyZoneJS(last.ema);
+
+      liveFeed.unshift({
+        time: nowTimeStr(),
+        title,
+        sent,
+        cap,
+        inv,
+        raw: last.raw,
+        ema: last.ema
+      });
+      if (liveFeed.length > 10) liveFeed.pop();
+
+      renderLiveFeed();
+      refreshAll();
+    }
+
+    function renderLiveFeed() {
+      const tbody = document.getElementById('live-posts-body');
+      tbody.innerHTML = liveFeed.map(item => {
+        const sentColor = item.sent <= -0.2 ? 'text-rose-600 font-semibold' : (item.sent >= 0.2 ? 'text-emerald-600 font-semibold' : 'text-slate-600');
+        const tags = [];
+        if (item.cap) tags.push('<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-semibold">투매</span>');
+        if (item.inv) tags.push('<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-semibold">인버스</span>');
+        if (!tags.length) tags.push('<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-medium">일반</span>');
+        return `<tr>
+          <td class="py-2 pr-3 text-slate-400 font-mono">${item.time}</td>
+          <td class="py-2 px-3 text-slate-800 max-w-xs truncate">${item.title}</td>
+          <td class="py-2 px-3 text-right ${sentColor}">${item.sent >= 0 ? '+' : ''}${item.sent.toFixed(2)}</td>
+          <td class="py-2 px-3 text-center space-x-1">${tags.join('')}</td>
+          <td class="py-2 pl-3 text-right text-slate-700">${item.raw.toFixed(1)} / <span class="font-semibold text-blue-600">${item.ema.toFixed(1)}</span></td>
+        </tr>`;
+      }).join('');
+    }
+
+    function showImportStatus(msg, isError = false) {
+      const el = document.getElementById('import-status');
+      el.textContent = msg;
+      el.className = isError
+        ? 'text-xs px-3 py-2 rounded-lg bg-rose-50 text-rose-700 border border-rose-200'
+        : 'text-xs px-3 py-2 rounded-lg bg-blue-50 text-blue-800 border border-blue-100';
+    }
+
+    const btnStream = document.getElementById('btn-stream-toggle');
+    const streamBadge = document.getElementById('stream-badge');
+
+    btnStream.addEventListener('click', () => {
+      if (streamTimer) {
+        clearInterval(streamTimer);
+        streamTimer = null;
+        btnStream.textContent = '실시간 수집 시뮬레이션 시작';
+        btnStream.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 transition';
+        streamBadge.textContent = '대기 중';
+        streamBadge.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600';
+      } else {
+        btnStream.textContent = '실시간 수집 일시정지';
+        btnStream.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 text-white hover:bg-rose-700 transition';
+        streamBadge.textContent = '수집 중 (2.5초 간격)';
+        streamBadge.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800';
+        const fireOne = () => {
+          const sample = SAMPLE_STREAM_POSTS[streamCursor % SAMPLE_STREAM_POSTS.length];
+          streamCursor += 1;
+          ingestPost(sample);
+        };
+        fireOne();
+        streamTimer = setInterval(fireOne, 2500);
+      }
+    });
+
+    document.getElementById('manual-post-form').addEventListener('submit', e => {
+      e.preventDefault();
+      const titleInput = document.getElementById('in-post-title');
+      const sentInput = document.getElementById('in-post-sent');
+      const capInput = document.getElementById('in-post-cap');
+      const invInput = document.getElementById('in-post-inv');
+      const title = titleInput.value.trim();
+      if (!title) return;
+      const sent = Math.max(-1, Math.min(1, parseFloat(sentInput.value) || 0));
+      ingestPost({ title, sent, cap: capInput.checked, inv: invInput.checked });
+      titleInput.value = '';
+    });
+
+    document.getElementById('file-import').addEventListener('change', e => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result));
+          const items = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.results) ? parsed.results : null);
+          if (!items || !items.length) {
+            showImportStatus('JSON 배열 또는 { "results": [...] } 형식의 LLM 분류 파일이 필요합니다.', true);
+            return;
+          }
+          let applied = 0;
+          items.forEach(item => {
+            if (item.is_stock_related === false) return;
+            const sent = typeof item.sentiment_score === 'number' ? item.sentiment_score : 0;
+            ingestPost({
+              title: item.title || item.reason_short || `게시글 #${item.post_id || applied + 1}`,
+              sent: Math.max(-1, Math.min(1, sent)),
+              cap: Boolean(item.is_capitulation),
+              inv: item.stance_direction === 'inverse_short'
+            });
+            applied += 1;
+          });
+          showImportStatus(`${file.name}에서 유효 주식 게시글 ${applied}건을 불러와 지수와 표에 반영했습니다.`);
+        } catch (err) {
+          showImportStatus(`JSON 파싱 오류: ${err && err.message ? err.message : '형식을 확인하세요.'}`, true);
+        }
+      };
+      reader.readAsText(file);
+      e.target.value = '';
+    });
+
+    async function loadRemotePagesData() {
+      try {
+        const res = await fetch('./data.json?t=' + Date.now(), { cache: 'no-store' });
+        if (!res.ok) return;
+        const remote = await res.json();
+        if (Array.isArray(remote.series) && remote.series.length >= 2) {
+          DATA.series = remote.series;
+          state.startIdx = 0;
+          state.endIdx = DATA.series.length - 1;
+          sliderStart.max = String(state.endIdx);
+          sliderEnd.max = String(state.endIdx);
+          if (Array.isArray(remote.live_feed) && remote.live_feed.length) {
+            liveFeed.length = 0;
+            remote.live_feed.slice(0, 10).forEach(x => liveFeed.push(x));
+          }
+          const badge = document.querySelector('header span.bg-amber-100');
+          if (badge) {
+            badge.textContent = `실시간 자동 갱신 (${remote.updated_at || '최신'} · 누적 ${remote.total_posts || 0}건)`;
+            badge.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800 border border-emerald-200';
+          }
+          renderLiveFeed();
+          refreshAll();
+        }
+      } catch (_) {
+        // data.json이 아직 없는 첫 배포 전에는 기본 데모 데이터로 표시
+      }
+    }
+
+    renderLiveFeed();
+    refreshAll();
+    loadRemotePagesData();
+      });
+    });
+
+    sliderStart.addEventListener('input', () => {
+      let s = parseInt(sliderStart.value, 10);
+      if (s > state.endIdx - 4) {
+        s = Math.max(0, state.endIdx - 4);
+      }
+      state.startIdx = s;
+      state.range = 'custom';
+      setActivePresetButton('');
+      refreshAll();
+    });
+
+    sliderEnd.addEventListener('input', () => {
+      let e = parseInt(sliderEnd.value, 10);
+      if (e < state.startIdx + 4) {
+        e = Math.min(DATA.series.length - 1, state.startIdx + 4);
+      }
+      state.endIdx = e;
+      state.range = 'custom';
+      setActivePresetButton('');
+      refreshAll();
+    });
+
+    document.getElementById('toggle-raw').addEventListener('change', e => {
+      state.showRaw = e.target.checked;
+      renderCharts();
+    });
+
+    document.getElementById('toggle-markers').addEventListener('change', e => {
+      state.showMarkers = e.target.checked;
+      renderCharts();
+    });
+
+    refreshAll();
+  </script>
+</body>
+</html>
