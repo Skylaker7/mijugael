@@ -151,7 +151,7 @@
             <span id="stream-badge" class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600">대기 중</span>
           </div>
           <p class="mt-0.5 text-xs text-slate-500">
-            새 게시글이 들어오면 마지막 거래일의 원시지수·EMA 지수·차트·통계 표가 즉시 재계산됩니다. 로컬 수집기 JSON 파일도 바로 불러올 수 있습니다.
+            새 게시글이 들어오면 마지막 거래일의 원시지수·EMA 지수·차트·통계 표가 즉시 재계산됩니다. 로컬 수집기 JSON·JSONL 파일도 바로 불러올 수 있습니다.
           </p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
@@ -159,9 +159,9 @@
             실시간 수집 시뮬레이션 시작
           </button>
           <label for="file-import" class="cursor-pointer px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
-            JSON 파일 불러오기
+            JSON / JSONL 불러오기
           </label>
-          <input id="file-import" type="file" accept=".json" class="hidden">
+          <input id="file-import" type="file" accept=".json,.jsonl" class="hidden">
         </div>
       </div>
 
@@ -956,16 +956,53 @@
       titleInput.value = '';
     });
 
+    function parseJsonOrJsonl(rawText, fileName) {
+      const text = rawText.trim();
+      if (!text) throw new Error('파일이 비어 있습니다.');
+      const isJsonlExt = fileName.toLowerCase().endsWith('.jsonl');
+      if (!isJsonlExt) {
+        try {
+          const parsed = JSON.parse(text);
+          if (Array.isArray(parsed)) return { kind: 'posts', items: parsed };
+          if (Array.isArray(parsed.results)) return { kind: 'posts', items: parsed.results };
+          if (Array.isArray(parsed.series)) return { kind: 'dashboard', data: parsed };
+        } catch (_) {
+          // 단일 JSON 파싱 실패 시 JSONL(줄별 JSON) 파싱으로 자동 폴백
+        }
+      }
+      const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      const items = lines.map(line => JSON.parse(line));
+      return { kind: 'posts', items };
+    }
+
     document.getElementById('file-import').addEventListener('change', e => {
       const file = e.target.files && e.target.files[0];
       if (!file) return;
       const reader = new FileReader();
       reader.onload = () => {
         try {
-          const parsed = JSON.parse(String(reader.result));
-          const items = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.results) ? parsed.results : null);
-          if (!items || !items.length) {
-            showImportStatus('JSON 배열 또는 { "results": [...] } 형식의 LLM 분류 파일이 필요합니다.', true);
+          const result = parseJsonOrJsonl(String(reader.result), file.name);
+          if (result.kind === 'dashboard') {
+            const remote = result.data;
+            if (remote.series.length >= 2) {
+              DATA.series = remote.series;
+              state.startIdx = 0;
+              state.endIdx = DATA.series.length - 1;
+              sliderStart.max = String(state.endIdx);
+              sliderEnd.max = String(state.endIdx);
+              if (Array.isArray(remote.live_feed) && remote.live_feed.length) {
+                liveFeed.length = 0;
+                remote.live_feed.slice(0, 10).forEach(x => liveFeed.push(x));
+              }
+              renderLiveFeed();
+              refreshAll();
+              showImportStatus(`${file.name}에서 시계열 ${remote.series.length}일치 대시보드 데이터를 불러왔습니다.`);
+              return;
+            }
+          }
+          const items = result.items || [];
+          if (!items.length) {
+            showImportStatus('JSON 배열, { "results": [...] }, 또는 줄별 JSONL 형식의 파일이 필요합니다.', true);
             return;
           }
           let applied = 0;
@@ -982,7 +1019,7 @@
           });
           showImportStatus(`${file.name}에서 유효 주식 게시글 ${applied}건을 불러와 지수와 표에 반영했습니다.`);
         } catch (err) {
-          showImportStatus(`JSON 파싱 오류: ${err && err.message ? err.message : '형식을 확인하세요.'}`, true);
+          showImportStatus(`파일 파싱 오류: ${err && err.message ? err.message : 'JSON/JSONL 형식을 확인하세요.'}`, true);
         }
       };
       reader.readAsText(file);

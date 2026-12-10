@@ -213,8 +213,15 @@ def save_cursor(cursor: dict[str, Any]) -> None:
     CURSOR_PATH.write_text(json.dumps(cursor, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def _iso_week_key(ts_str: str) -> str:
+    """ISO 타임스탬프 문자열에서 주차 키('YYYY-Www', 예: '2026-W50')를 추출합니다."""
+    dt = pd.to_datetime(ts_str, utc=True).tz_convert(KST)
+    iso_year, iso_week, _ = dt.isocalendar()
+    return f"{iso_year}-W{iso_week:02d}"
+
+
 def load_all_history() -> dict[str, dict[str, Any]]:
-    """연도별 gzip 아카이브(archive_YYYY.jsonl.gz) + 올해 recent.jsonl 전체 로드."""
+    """주차별 파일(week_YYYY-Www.jsonl) + 기존 연도별 gzip 아카이브 + 레거시 파일 전체 로드."""
     records: dict[str, dict[str, Any]] = {}
     if not DATA_DIR.exists():
         return records
@@ -226,6 +233,12 @@ def load_all_history() -> dict[str, dict[str, Any]]:
                     item = json.loads(line)
                     records[str(item["post_id"])] = item
 
+    for week_file in sorted(DATA_DIR.glob("week_*.jsonl")):
+        for line in week_file.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                item = json.loads(line)
+                records[str(item["post_id"])] = item
+
     for plain_file in (LEGACY_HISTORY_PATH, RECENT_PATH):
         if plain_file.exists():
             for line in plain_file.read_text(encoding="utf-8").splitlines():
@@ -236,32 +249,49 @@ def load_all_history() -> dict[str, dict[str, Any]]:
     return records
 
 
-def save_partitioned_history(
+def save_weekly_history(
     records: dict[str, dict[str, Any]],
+    dirty_weeks: set[str],
     dirty_years: set[int],
 ) -> None:
-    """과거 연도는 archive_YYYY.jsonl.gz로 압축 보관, 올해 데이터는 recent.jsonl에 저장."""
+    """올해 데이터는 주차별 파일(week_YYYY-Www.jsonl)에 덮어쓰기 누적, 과거 연도는 연도별 gzip 보관.
+
+    - 같은 주 안에서는 매 갱신마다 해당 주 파일 하나에 그대로 덮어씁니다.
+    - 일주일이 지나 새 주가 되면 새 week_YYYY-Www.jsonl 파일로 자동 전환됩니다.
+    """
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     current_year = datetime.now(KST).year
 
-    by_year: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    by_week: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    by_past_year: dict[int, list[dict[str, Any]]] = defaultdict(list)
+
     for row in records.values():
         yr = int(str(row["timestamp"])[:4])
-        by_year[yr].append(row)
-
-    for yr, rows in by_year.items():
-        rows.sort(key=lambda x: x["timestamp"])
         if yr >= current_year:
-            if yr in dirty_years or not RECENT_PATH.exists():
-                with RECENT_PATH.open("w", encoding="utf-8") as f:
-                    for r in rows:
-                        f.write(json.dumps(r, ensure_ascii=False) + "\n")
+            wk = _iso_week_key(str(row["timestamp"]))
+            by_week[wk].append(row)
         else:
-            gz_path = DATA_DIR / f"archive_{yr}.jsonl.gz"
-            if yr in dirty_years or not gz_path.exists():
-                with gzip.open(gz_path, "wt", encoding="utf-8") as f:
-                    for r in rows:
-                        f.write(json.dumps(r, ensure_ascii=False) + "\n")
+            by_past_year[yr].append(row)
+
+    for wk, rows in by_week.items():
+        week_path = DATA_DIR / f"week_{wk}.jsonl"
+        if wk in dirty_weeks or not week_path.exists():
+            rows.sort(key=lambda x: x["timestamp"])
+            with week_path.open("w", encoding="utf-8") as f:
+                for r in rows:
+                    f.write(json.dumps(r, ensure_ascii=False) + "\n")
+
+    for yr, rows in by_past_year.items():
+        gz_path = DATA_DIR / f"archive_{yr}.jsonl.gz"
+        if yr in dirty_years or not gz_path.exists():
+            rows.sort(key=lambda x: x["timestamp"])
+            with gzip.open(gz_path, "wt", encoding="utf-8") as f:
+                for r in rows:
+                    f.write(json.dumps(r, ensure_ascii=False) + "\n")
+
+    # 기존 recent.jsonl은 주차별 파일로 이관되었으므로 정리
+    if RECENT_PATH.exists():
+        RECENT_PATH.unlink()
 
 
 def sample_top_per_day(
@@ -412,15 +442,17 @@ def main() -> None:
             "1": {"post_id": "1", "timestamp": "2022-06-15T12:00:00+09:00", "title": "한강물 온도 체크", "upvotes": 10, "downvotes": 0, "comments": 5, "is_stock_related": True, "sentiment_score": -0.8, "is_capitulation": True, "stance_direction": "long", "confidence": 0.9},
             "2": {"post_id": "2", "timestamp": f"{datetime.now(KST).year}-05-10T12:00:00+09:00", "title": "S&P500 적립식 완료", "upvotes": 4, "downvotes": 0, "comments": 2, "is_stock_related": True, "sentiment_score": 0.4, "is_capitulation": False, "stance_direction": "long", "confidence": 0.8},
         }
-        save_partitioned_history(test_rec, dirty_years={2022, datetime.now(KST).year})
+        wk_now = _iso_week_key(test_rec["2"]["timestamp"])
+        save_weekly_history(test_rec, dirty_weeks={wk_now}, dirty_years={2022})
         reloaded = load_all_history()
         assert len(reloaded) == 2
+        assert (DATA_DIR / f"week_{wk_now}.jsonl").exists()
         # Clean up test files
         for f in DATA_DIR.glob("archive_2022.jsonl.gz"):
             f.unlink()
-        if RECENT_PATH.exists():
-            RECENT_PATH.unlink()
-        print("DRY RUN OK: gzip archive + recent.jsonl + cursor logic verified.")
+        for f in DATA_DIR.glob(f"week_{wk_now}.jsonl"):
+            f.unlink()
+        print(f"DRY RUN OK: weekly file (week_{wk_now}.jsonl) + archive gzip + cursor logic verified.")
         return
 
     cursor = load_cursor(reset=args.reset_cursor) if args.auto_backfill else None
@@ -446,6 +478,7 @@ def main() -> None:
 
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     dirty_years: set[int] = set()
+    dirty_weeks: set[str] = set()
     batch_size = 20
     for i in range(0, len(new_posts), batch_size):
         batch = new_posts[i : i + batch_size]
@@ -462,9 +495,10 @@ def main() -> None:
             cls = classified_map.get(pid) or fallback_rule_classify(p)
             history[pid] = {**p, **cls}
             dirty_years.add(int(str(p["timestamp"])[:4]))
+            dirty_weeks.add(_iso_week_key(str(p["timestamp"])))
 
     if history:
-        save_partitioned_history(history, dirty_years=dirty_years)
+        save_weekly_history(history, dirty_weeks=dirty_weeks, dirty_years=dirty_years)
         payload = build_dashboard_json(history)
         OUTPUT_JSON_PATH.parent.mkdir(parents=True, exist_ok=True)
         OUTPUT_JSON_PATH.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
